@@ -1,0 +1,10 @@
+# Variables d'environnement locales
+.env
+
+# Binaires et couverture de tests
+/bin/
+*.out
+coverage.txt
+
+# Fichiers générés par les outils Go
+vendor/
