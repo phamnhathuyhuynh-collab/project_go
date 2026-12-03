@@ -3,10 +3,15 @@ package repositories
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"dropzone/internal/models"
 )
+
+var ErrDuplicateEmail = errors.New("adresse e-mail déjà utilisée")
 
 type UserRepository interface {
 	Create(context.Context, *models.User) error
@@ -24,6 +29,10 @@ func (r *SQLUserRepository) Create(ctx context.Context, user *models.User) error
 		 RETURNING id, created_at`, user.Email, user.PasswordHash, user.Role,
 	).Scan(&user.ID, &user.CreatedAt)
 	if err != nil {
+		var pgError *pgconn.PgError
+		if errors.As(err, &pgError) && pgError.Code == "23505" && pgError.ConstraintName == "users_email_key" {
+			return ErrDuplicateEmail
+		}
 		return fmt.Errorf("créer l'utilisateur : %w", err)
 	}
 	return nil
