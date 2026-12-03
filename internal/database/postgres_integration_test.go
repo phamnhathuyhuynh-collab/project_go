@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"dropzone/internal/database"
 	"dropzone/internal/models"
 	"dropzone/internal/repositories"
+	"dropzone/internal/services"
 )
 
 func TestPostgresRepositoriesAndConstraints(t *testing.T) {
@@ -140,5 +142,80 @@ func TestPostgresRepositoriesAndConstraints(t *testing.T) {
 	gotOrder, err := repositories.NewOrderRepository(db).FindByID(ctx, orderID)
 	if err != nil || gotOrder.Status != models.OrderReserved {
 		t.Fatalf("FindByID order = %#v, err=%v", gotOrder, err)
+	}
+}
+
+func TestPostgresConcurrentRegistration(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL absent : test d'intégration PostgreSQL ignoré")
+	}
+	parsedURL, err := url.Parse(databaseURL)
+	if err != nil || !strings.HasSuffix(strings.Trim(parsedURL.Path, "/"), "_test") {
+		t.Fatalf("TEST_DATABASE_URL doit désigner une base dédiée finissant par _test")
+	}
+	if developmentURL := os.Getenv("DATABASE_URL"); developmentURL != "" && developmentURL == databaseURL {
+		t.Fatal("TEST_DATABASE_URL ne doit pas être identique à DATABASE_URL")
+	}
+
+	ctx := context.Background()
+	db, err := database.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connexion PostgreSQL : %v", err)
+	}
+	defer db.Close()
+
+	_, currentFile, _, _ := runtime.Caller(0)
+	migrationsPath := filepath.Join(filepath.Dir(currentFile), "..", "..", "migrations")
+	if err := database.ApplyMigrations(ctx, db, migrationsPath); err != nil {
+		t.Fatalf("migrations : %v", err)
+	}
+
+	email := fmt.Sprintf("concurrent-%d@example.test", time.Now().UnixNano())
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, `DELETE FROM users WHERE email = $1`, email) })
+	userRepository := repositories.NewUserRepository(db)
+	authService, err := services.NewAuthService(userRepository, "0123456789abcdef0123456789abcdef", "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waitGroup sync.WaitGroup
+	errorsChannel := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			_, err := authService.Register(ctx, email, "ExamplePassword123!", models.RoleBuyer)
+			errorsChannel <- err
+		}()
+	}
+	waitGroup.Wait()
+	close(errorsChannel)
+
+	created, duplicates := 0, 0
+	for err := range errorsChannel {
+		switch {
+		case err == nil:
+			created++
+		case errors.Is(err, repositories.ErrDuplicateEmail):
+			duplicates++
+		default:
+			t.Fatalf("erreur d'inscription concurrente inattendue : %v", err)
+		}
+	}
+	if created != 1 || duplicates != 1 {
+		t.Fatalf("inscriptions créées=%d, doublons=%d ; attendu 1 et 1", created, duplicates)
+	}
+	user, err := userRepository.FindByEmail(ctx, email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.PasswordHash == "ExamplePassword123!" {
+		t.Fatal("le mot de passe a été stocké en clair")
+	}
+	if _, err := authService.Login(ctx, strings.ToUpper(email), "ExamplePassword123!"); err != nil {
+		t.Fatalf("connexion avec le mot de passe correct : %v", err)
+	}
+	if _, err := authService.Login(ctx, email, "WrongPassword123!"); !errors.Is(err, services.ErrInvalidCredentials) {
+		t.Fatalf("mauvais mot de passe : erreur %v", err)
 	}
 }
