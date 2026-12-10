@@ -50,6 +50,11 @@ func run() error {
 
 	authenticate := middleware.Authenticate([]byte(cfg.JWTSecret))
 	requireSeller := middleware.RequireRole(models.RoleSeller)
+	requireBuyer := middleware.RequireRole(models.RoleBuyer)
+
+	// Gestion des commandes
+	orderService := services.NewOrderService(repositories.NewOrderRepository(db))
+	orderHandler := handlers.NewOrderHandler(orderService)
 
 	mux := http.NewServeMux()
 
@@ -72,6 +77,15 @@ func run() error {
 
 	mux.Handle("GET /drops/{id}/stats",
 		authenticate(requireSeller(http.HandlerFunc(dropHandler.Stats))))
+
+	// Routes commandes
+	mux.Handle("POST /drops/{id}/orders",
+		authenticate(requireBuyer(http.HandlerFunc(orderHandler.Reserve))))
+	mux.Handle("GET /orders/{id}",
+		authenticate(requireBuyer(http.HandlerFunc(orderHandler.Get))))
+	mux.Handle("GET /me/orders", authenticate(http.HandlerFunc(orderHandler.List)))
+	mux.Handle("POST /orders/{id}/cancel",
+		authenticate(requireBuyer(http.HandlerFunc(orderHandler.Cancel))))
 
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,
