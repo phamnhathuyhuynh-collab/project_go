@@ -186,3 +186,13 @@ Voir [la documentation de paiement](docs/phase7-payment.md) pour les variables `
 ## Expiration des réservations (phase 8)
 
 `RESERVATION_TTL` (5m) fixe la durée d'une réservation et `EXPIRATION_INTERVAL` (250ms) l'intervalle du balayage en arrière-plan. Les commandes `reserved` échues deviennent `expired` et rendent une paire ; un paiement tardif est refusé avec 409. Voir [la documentation d'expiration](docs/phase8-expiration.md) pour les choix de concurrence et la démonstration.
+
+## Simulateur rush (phase 9)
+
+Le simulateur Go crée des acheteurs, lance les réservations concurrentes, déclenche les paiements et vérifie le stock et le chiffre d'affaires. Il crée par défaut son propre drop de test. Utiliser une API locale et un TTL suffisamment long, par exemple `RESERVATION_TTL=10m`.
+
+```bash
+go run ./cmd/rush -url http://localhost:18083 -stock 100 -buyers 1000 -workers 200 -scenario both
+```
+
+Voir [la documentation rush](docs/phase9-rush.md) pour les options, les identifiants vendeur, la méthodologie de mesure et les tests.
