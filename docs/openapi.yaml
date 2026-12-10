@@ -1,0 +1,1078 @@
+openapi: 3.0.3
+info:
+  title: DropZone — API de ventes flash
+  version: 1.0.0
+  description: Projet pédagogique. Paiement simulé. Authentification Bearer HS256. Les erreurs des handlers sont
+    en JSON ; le routeur et le protocole peuvent produire du texte brut.
+servers:
+- url: http://localhost:8080
+- url: http://localhost:18083
+  description: Port de démonstration
+tags:
+- name: Santé
+- name: Authentification
+- name: Drops
+- name: Commandes
+paths:
+  /health:
+    get:
+      tags:
+      - Santé
+      summary: Vérifier la disponibilité HTTP
+      operationId: getHealth
+      description: Contrôle de vie HTTP, pas de requête SQL.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /auth/register:
+    post:
+      tags:
+      - Authentification
+      summary: Créer un compte
+      operationId: postAuthRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+      responses:
+        '201':
+          description: Créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Données métier invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags:
+      - Authentification
+      summary: Obtenir un JWT
+      operationId: postAuthLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /drops:
+    get:
+      tags:
+      - Drops
+      summary: Lister les drops
+      operationId: getDrops
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - upcoming
+          - live
+          - sold_out
+          - closed
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DropPage'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Données métier invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - Drops
+      summary: Créer un drop
+      operationId: postDrops
+      security:
+      - bearerAuth: []
+      x-role: seller
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DropInput'
+      responses:
+        '201':
+          description: Créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Drop'
+          headers:
+            Location:
+              description: URL relative de la ressource
+              schema:
+                type: string
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Données métier invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /drops/{id}:
+    get:
+      tags:
+      - Drops
+      summary: Consulter un drop
+      operationId: getDropsid
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Drop'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags:
+      - Drops
+      summary: Modifier un drop avant ouverture
+      operationId: patchDropsid
+      security:
+      - bearerAuth: []
+      x-role: seller propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DropPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Drop'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Données métier invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+      - Drops
+      summary: Supprimer un drop avant ouverture
+      operationId: deleteDropsid
+      security:
+      - bearerAuth: []
+      x-role: seller propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Supprimé
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /drops/{id}/stats:
+    get:
+      tags:
+      - Drops
+      summary: Consulter les statistiques
+      operationId: getDropsidStats
+      security:
+      - bearerAuth: []
+      x-role: seller propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DropStats'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /drops/{id}/orders:
+    post:
+      tags:
+      - Commandes
+      summary: Réserver une paire
+      operationId: postDropsidOrders
+      description: Drop live avec stock disponible. Un seul enregistrement de commande par acheteur et drop, même
+        après un état terminal.
+      security:
+      - bearerAuth: []
+      x-role: buyer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '201':
+          description: Créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          headers:
+            Location:
+              description: URL relative de la ressource
+              schema:
+                type: string
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /orders/{id}:
+    get:
+      tags:
+      - Commandes
+      summary: Consulter sa commande
+      operationId: getOrdersid
+      security:
+      - bearerAuth: []
+      x-role: buyer propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/orders:
+    get:
+      tags:
+      - Commandes
+      summary: Lister ses commandes
+      operationId: getMeOrders
+      security:
+      - bearerAuth: []
+      x-role: authentifié
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /orders/{id}/pay:
+    post:
+      tags:
+      - Commandes
+      summary: Déclencher le paiement simulé
+      operationId: postOrdersidPay
+      description: Commande reserved non échue. La réponse payment_pending ne garantit pas la réussite finale ;
+        consulter GET /orders/{id}.
+      security:
+      - bearerAuth: []
+      x-role: buyer propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '202':
+          description: Demande de paiement acceptée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          headers:
+            Location:
+              description: URL relative de la ressource
+              schema:
+                type: string
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service de paiement arrêté
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /orders/{id}/cancel:
+    post:
+      tags:
+      - Commandes
+      summary: Annuler une réservation
+      operationId: postOrdersidCancel
+      description: Commande reserved non échue ; rend exactement une paire si succès.
+      security:
+      - bearerAuth: []
+      x-role: buyer propriétaire
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Paramètre ou corps JSON invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentification requise ou identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rôle ou propriétaire non autorisé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflit métier (statut, stock, unicité ou ouverture)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur interne
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required:
+      - error
+      - message
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+      required:
+      - status
+    RegisterInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          description: 12 à 72 octets UTF-8 à l’inscription.
+        role:
+          type: string
+          enum:
+          - buyer
+          - seller
+      required:
+      - email
+      - password
+      - role
+      additionalProperties: false
+    LoginInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+      required:
+      - email
+      - password
+      additionalProperties: false
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        token_type:
+          type: string
+          enum:
+          - Bearer
+      required:
+      - token
+      - token_type
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum:
+          - buyer
+          - seller
+      required:
+      - id
+      - email
+      - role
+    DropInput:
+      type: object
+      properties:
+        product:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        initial_stock:
+          type: integer
+          format: int64
+          minimum: 0
+        opens_at:
+          type: string
+          format: date-time
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - product
+      - price_cents
+      - opens_at
+      additionalProperties: false
+      description: initial_stock omis vaut 0. closes_at est facultatif, postérieur à opens_at. Le montant maximal
+        du stock doit tenir dans int64.
+    DropPatch:
+      type: object
+      properties:
+        product:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        initial_stock:
+          type: integer
+          format: int64
+          minimum: 0
+        opens_at:
+          type: string
+          format: date-time
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+      minProperties: 1
+      description: Modifier uniquement les champs présents ; closes_at null retire la fermeture.
+    Drop:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        seller_id:
+          type: integer
+          format: int64
+          minimum: 1
+        product:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        initial_stock:
+          type: integer
+          format: int64
+          minimum: 0
+        opens_at:
+          type: string
+          format: date-time
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+        available_stock:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - upcoming
+          - live
+          - sold_out
+          - closed
+      required:
+      - id
+      - seller_id
+      - product
+      - description
+      - price_cents
+      - initial_stock
+      - opens_at
+      - available_stock
+      - created_at
+      - updated_at
+      - status
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        drop_id:
+          type: integer
+          format: int64
+          minimum: 1
+        buyer_id:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+          - reserved
+          - payment_pending
+          - paid
+          - payment_failed
+          - expired
+          - cancelled
+        reserved_at:
+          type: string
+          format: date-time
+        paid_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - drop_id
+      - buyer_id
+      - status
+      - reserved_at
+    DropStats:
+      type: object
+      properties:
+        initial_stock:
+          type: integer
+          format: int64
+          minimum: 0
+        reserved:
+          type: integer
+          format: int64
+          minimum: 0
+        payment_pending:
+          type: integer
+          format: int64
+          minimum: 0
+        paid:
+          type: integer
+          format: int64
+          minimum: 0
+        remaining:
+          type: integer
+          format: int64
+          minimum: 0
+        revenue_cents:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - initial_stock
+      - reserved
+      - payment_pending
+      - paid
+      - remaining
+      - revenue_cents
+    DropPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Drop'
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - items
+      - page
+      - limit
+      - total
+    OrderPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - items
+      - page
+      - limit
+      - total
