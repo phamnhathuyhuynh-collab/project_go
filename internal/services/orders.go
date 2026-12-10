@@ -57,7 +57,7 @@ func (s *OrderService) Get(ctx context.Context, orderID, userID int64) (*models.
 
 func (s *OrderService) List(ctx context.Context, userID int64, page, limit int) (OrderPage, error) {
 	maxInt := int(^uint(0) >> 1)
-	if page < 1 || limit < 1 || limit > 100 || page > maxInt/limit+1 {
+	if page < 1 || limit < 1 || limit > 100 || (page-1) > maxInt/limit {
 		return OrderPage{}, ErrInvalidOrderPagination
 	}
 	items, total, err := s.orders.ListByBuyer(ctx, userID, page, limit)

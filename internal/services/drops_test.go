@@ -147,6 +147,7 @@ func TestCreateDropValidation(t *testing.T) {
 	}{
 		{name: "empty product", input: DropInput{Product: " ", PriceCents: 1, OpensAt: now}},
 		{name: "nonpositive price", input: DropInput{Product: "Paire", OpensAt: now}},
+		{name: "revenue overflow", input: DropInput{Product: "Paire", PriceCents: int64(^uint64(0) >> 1), InitialStock: 2, OpensAt: now}},
 		{name: "negative stock", input: DropInput{Product: "Paire", PriceCents: 1, InitialStock: -1, OpensAt: now}},
 		{name: "missing opening date", input: DropInput{Product: "Paire", PriceCents: 1}},
 		{name: "close before opening", input: DropInput{Product: "Paire", PriceCents: 1, OpensAt: now, ClosesAt: &invalidClose}},
@@ -171,6 +172,9 @@ func TestListDropsValidationAndForwarding(t *testing.T) {
 		wantError bool
 	}{
 		{name: "valid status", status: models.DropLive, page: 2, limit: 10},
+		{name: "single item", page: 1, limit: 1},
+		{name: "single item max page", page: int(^uint(0) >> 1), limit: 1},
+		{name: "offset overflow", page: int(^uint(0) >> 1), limit: 2, wantError: true},
 		{name: "unknown status", status: "unknown", page: 1, limit: 20, wantError: true},
 		{name: "page zero", page: 0, limit: 20, wantError: true},
 		{name: "limit too high", page: 1, limit: 101, wantError: true},

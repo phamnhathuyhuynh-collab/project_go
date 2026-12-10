@@ -14,6 +14,7 @@ var (
 	ErrDropNotFound      = errors.New("drop introuvable")
 	ErrDropNotOwner      = errors.New("le vendeur n'est pas propriétaire du drop")
 	ErrDropAlreadyOpen   = errors.New("le drop est déjà ouvert")
+	ErrDropInvalidState  = errors.New("les dates ou le montant total du drop sont invalides")
 	ErrDropStockConflict = errors.New("le nouveau stock initial est inférieur au stock réservé ou vendu")
 )
 
@@ -138,6 +139,10 @@ func (r *SQLDropRepository) Update(ctx context.Context, dropID, sellerID int64, 
 	if current.SellerID != sellerID {
 		return ErrDropNotOwner
 	}
+	// L’heure de décision doit être lue après acquisition du verrou.
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return fmt.Errorf("lire l’heure du serveur : %w", err)
+	}
 	if !current.OpensAt.After(now) {
 		return ErrDropAlreadyOpen
 	}
@@ -163,6 +168,14 @@ func (r *SQLDropRepository) Update(ctx context.Context, dropID, sellerID int64, 
 	}
 	if current.InitialStock < allocated {
 		return ErrDropStockConflict
+	}
+	// Deux PATCH concurrents peuvent avoir été validés sur un ancien état.
+	// Vérifier les champs interdépendants sur la version réellement verrouillée.
+	if current.ClosesAt != nil && !current.ClosesAt.After(current.OpensAt) {
+		return ErrDropInvalidState
+	}
+	if current.PriceCents <= 0 || current.InitialStock < 0 || (current.InitialStock > 0 && current.PriceCents > int64(^uint64(0)>>1)/current.InitialStock) {
+		return ErrDropInvalidState
 	}
 	current.AvailableStock = current.InitialStock - allocated
 	if _, err := tx.ExecContext(ctx,
@@ -199,6 +212,9 @@ func (r *SQLDropRepository) Delete(ctx context.Context, dropID, sellerID int64, 
 	}
 	if ownerID != sellerID {
 		return ErrDropNotOwner
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return fmt.Errorf("lire l’heure du serveur : %w", err)
 	}
 	if !opensAt.After(now) {
 		return ErrDropAlreadyOpen

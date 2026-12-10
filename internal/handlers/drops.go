@@ -56,10 +56,6 @@ func (h *DropHandler) List(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusBadRequest, "Le paramètre page doit être un entier positif")
 		return
 	}
-	if page > int(^uint(0)>>1)/100 {
-		response.Error(w, http.StatusBadRequest, "Le paramètre page est trop grand")
-		return
-	}
 	limit, err := queryIntParam(query, "limit", 20)
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "Le paramètre limit doit être un entier positif")
@@ -69,6 +65,11 @@ func (h *DropHandler) List(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusBadRequest, "Le paramètre limit ne peut pas dépasser 100")
 		return
 	}
+	if (page - 1) > int(^uint(0)>>1)/limit {
+		response.Error(w, http.StatusBadRequest, "Le paramètre page est trop grand")
+		return
+	}
+
 	status := models.DropStatus("")
 	if values, exists := query["status"]; exists {
 		if len(values) != 1 || values[0] == "" {
@@ -224,7 +225,7 @@ func queryIntParam(query map[string][]string, key string, fallback int) (int, er
 
 func writeDropError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, services.ErrInvalidDrop):
+	case errors.Is(err, services.ErrInvalidDrop), errors.Is(err, repositories.ErrDropInvalidState):
 		response.Error(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, repositories.ErrDropNotFound), errors.Is(err, sql.ErrNoRows):
 		response.Error(w, http.StatusNotFound, "Drop introuvable")

@@ -1,198 +1,156 @@
-# DropZone
+# DropZone — API de ventes flash
 
-DropZone est une API REST de ventes flash écrite en Go. Le développement se fait progressivement pour garder une architecture compréhensible et présentable.
+Projet du module Développement Web et API avec Go. Une API REST JSON et un simulateur de ruée permettent de démontrer la gestion concurrente d'un stock limité, l'authentification, les réservations temporaires et les paiements asynchrones simulés. Aucun paiement réel.
 
-## Phases 2 à 4 : PostgreSQL, authentification et drops
+## Démarrage rapide (Linux)
 
-L'API utilise `database/sql` avec le driver pgx. Au démarrage, elle ouvre un pool PostgreSQL, vérifie la connexion avec `PingContext`, puis valide la configuration JWT. Elle expose la santé, l'authentification et les routes de consultation et gestion des ventes flash.
+Prérequis : version de Go indiquée dans `go.mod` (1.27.0), Docker et le plugin Compose, `bash`, `openssl`, `curl`. Un compilateur C (ex. GCC) est nécessaire pour `go test -race` sur Linux amd64. Python 3 et `ss` (iproute2) sont nécessaires uniquement pour la démo automatisée. Le serveur repose sur `net/http`, `database/sql`, pgx, bcrypt et JWT ; pas de framework web.
 
-## Prérequis
-
-- Go 1.27 ou version compatible avec `go.mod`.
-- Docker avec Docker Compose.
-- `psql` est pratique pour inspecter les contraintes et les données.
-
-## Configuration et PostgreSQL
-
-Copier le fichier d'exemple puis choisir un mot de passe local :
+Depuis la racine du dépôt cloné, dans Bash :
 
 ```bash
-cp .env.example .env
-```
-
-`POSTGRES_PORT` permet de choisir le port hôte (5433 par défaut) sans modifier les autres conteneurs. Compose démarre uniquement le service `postgres` de ce projet, avec le volume persistant `dropzone_postgres_data` et un healthcheck.
-
-```bash
-docker compose up -d postgres
-docker compose ps
-```
-
-La configuration Go doit recevoir le même `DATABASE_URL` que les identifiants choisis. Pour charger `.env` dans le shell :
-
-```bash
+# Ne pas écraser une configuration locale existante.
+if [ ! -f .env ]; then
+  umask 077
+  cp .env.example .env
+  password=$(openssl rand -hex 24)
+  secret=$(openssl rand -hex 32)
+  sed -i "s/CHANGE_ME/$password/g; s/^JWT_SECRET=$/JWT_SECRET=$secret/" .env
+  unset password secret
+fi
 set -a
 source .env
 set +a
-```
-
-Le fichier `.env` est ignoré par Git. Ne pas y mettre de secret partagé ou de production.
-
-L'API exige également un secret JWT aléatoire d'au moins 32 octets. L'exemple le laisse vide volontairement ; il ne s'agit pas d'une valeur par défaut. Générer un secret local et le copier dans `JWT_SECRET` de `.env` :
-
-```bash
-openssl rand -hex 32
-```
-
-`JWT_EXPIRATION` vaut `24h` par défaut. Une valeur non positive ou mal formée fait échouer le démarrage.
-
-## Migrations
-
-Les migrations SQL versionnées sont dans `migrations/`. La commande ci-dessous crée `schema_migrations`, exécute chaque fichier `.sql` une seule fois dans l'ordre et conserve son historique. Chaque migration est exécutée dans une transaction. Elle ne supprime pas les tables ni les données.
-
-```bash
+docker compose up -d --wait postgres
+go mod download
 go run ./cmd/migrate
-```
-
-Vérifier le schéma obtenu :
-
-```bash
-psql "$DATABASE_URL" -c '\dt'
-psql "$DATABASE_URL" -c 'SELECT version, applied_at FROM schema_migrations ORDER BY version;'
-```
-
-## Lancer l'API
-
-L'API requiert une base joignable et `DATABASE_URL` configurée :
-
-```bash
 go run ./cmd/api
 ```
 
-Le port par défaut est 8080. Si ce port est occupé, choisir un autre port :
+Les migrations versionnées sont appliquées une seule fois dans l'ordre. Ne pas lancer deux migrateurs simultanément. PostgreSQL conserve ses données dans un volume Docker ; ne pas effacer ce volume pour une mise à jour normale. Si le volume existait déjà, conserver ses identifiants. Le port PostgreSQL est publié sur la boucle locale (5433 par défaut). Le serveur HTTP écoute sur toutes les interfaces : utiliser uniquement un environnement de développement de confiance. Pour une exposition publique il faudrait notamment TLS, rate limiting, limitation des ressources et gestion opérationnelle des secrets.
+
+Dans un second terminal :
 
 ```bash
-PORT=18080 go run ./cmd/api
-curl -i http://localhost:18080/health
+curl -i http://127.0.0.1:8080/health
 ```
 
-La réponse de santé est `200 OK` avec `{"status":"ok"}`.
+Réponse `200` et `{"status":"ok"}` : contrôle de vie HTTP, pas une vérification SQL continue. Si 8080 est occupé, lancer le serveur avec `PORT=18083 go run ./cmd/api` après chargement de `.env` et adapter les URLs. `Ctrl+C` déclenche l'arrêt propre.
 
-## Gestion des drops
+## Configuration
 
-Les routes publiques `GET /drops` et `GET /drops/{id}` permettent de parcourir les ventes. La liste accepte `status=upcoming|live|sold_out|closed`, `page` (1 par défaut) et `limit` (20 par défaut, maximum 100). La réponse est une enveloppe `items`, `page`, `limit`, `total`, triée par `created_at` puis `id` décroissants.
+Le fichier `.env` est ignoré par Git et n'est pas chargé automatiquement par Go. Utiliser `set -a; source .env; set +a` dans Bash ou fournir les variables via l'environnement. Les exemples ci-dessous n'incluent aucun secret réel. Les variables de Docker Compose définissent les identifiants de PostgreSQL, et `DATABASE_URL` doit correspondre. Encoder les caractères spéciaux d'un mot de passe dans l'URL.
+
+| Variable | Défaut / contrainte |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose : dropzone, dropzone, mot de passe local à choisir, 5433 |
+| `DATABASE_URL` | obligatoire (URL PostgreSQL) |
+| `PORT` | 8080 |
+| `JWT_SECRET` | obligatoire, au moins 32 octets |
+| `JWT_EXPIRATION` | 24h, durée Go positive |
+| `PAYMENT_WORKERS` | 4 (1–64) |
+| `PAYMENT_QUEUE_SIZE` | 32 (1–1024) |
+| `PAYMENT_FAILURE_PERCENT` | 10 (0–100) |
+| `RESERVATION_TTL` | 5m (1ms–24h) |
+| `EXPIRATION_INTERVAL` | 250ms (10ms–1m) |
+| `TEST_DATABASE_URL` | facultatif, base dédiée suffixée `_test` |
+| `DEMO_DATABASE_URL` | facultatif, base locale `dropzone_demo` pour `scripts/demo.sh` |
+
+TTL et intervalle ont une précision à la microseconde. Toutes les instances qui partagent une base doivent utiliser le même TTL. Modifier le TTL affecte aussi les réservations antérieures encore `reserved`.
+
+## Contrat REST
+
+[OpenAPI 3.0.3 — docs/openapi.yaml](docs/openapi.yaml), importable dans Swagger Editor ou Postman. Les endpoints métier utilisent les objets JSON `User`, `Drop`, `Order`, `DropStats` et les enveloppes paginées. Les erreurs des handlers et middlewares ont la forme `{"error":"Conflict","message":"..."}`. Les erreurs générées directement par le routeur HTTP (route inconnue ou méthode non autorisée) et par le protocole peuvent être en texte brut. Les routes de paiement, réservation et annulation n'exigent pas de corps JSON.
+
+| Méthode et route | Autorisation | Succès |
+|---|---|---|
+| GET `/health` | public | 200 |
+| POST `/auth/register` | public | 201 |
+| POST `/auth/login` | public | 200 + token |
+| GET `/drops` | public | 200 |
+| GET `/drops/{id}` | public | 200 |
+| POST `/drops` | seller | 201 + Location |
+| PATCH `/drops/{id}` | seller propriétaire, avant ouverture | 200 |
+| DELETE `/drops/{id}` | seller propriétaire, avant ouverture | 204 |
+| GET `/drops/{id}/stats` | seller propriétaire | 200 |
+| POST `/drops/{id}/orders` | buyer | 201 + Location |
+| GET `/orders/{id}` | buyer propriétaire | 200 |
+| GET `/me/orders` | authentifié | 200 |
+| POST `/orders/{id}/pay` | buyer propriétaire, réservé non échu | 202 + Location |
+| POST `/orders/{id}/cancel` | buyer propriétaire, réservé non échu | 200 |
+
+Pagination `page=1&limit=20`, limite 1–100, offset représentable en `int`. Les drops acceptent `status=upcoming|live|sold_out|closed`. Le prix est exprimé en centimes ; les dates sont RFC3339. Le produit est obligatoire (1–200 caractères après trim), description ≤ 2 000, prix > 0, stock ≥ 0, et `closes_at` optionnel postérieur à `opens_at`. Le montant maximal du stock doit tenir dans un entier signé de 64 bits. Un drop sans date de fermeture reste ouvert après son heure d'ouverture (sauf stock épuisé). Un vendeur ne fournit jamais son ID dans le corps : il est extrait du JWT. Un PATCH envoie uniquement les champs à modifier ; `closes_at: null` supprime la date de fermeture.
+
+Exemple d'inscription et de connexion (adresse et mot de passe de démonstration uniquement) :
 
 ```bash
-curl 'http://localhost:18080/drops?status=live&page=1&limit=20'
-curl http://localhost:18080/drops/1
+curl -i http://127.0.0.1:8080/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"seller@example.test","password":"ExempleLocal123!","role":"seller"}'
+curl -s http://127.0.0.1:8080/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"seller@example.test","password":"ExempleLocal123!"}'
 ```
 
-Un seller connecté peut créer un drop, le modifier ou le supprimer avant son ouverture. L'identifiant vendeur vient des claims JWT ; les champs `id` et `seller_id` sont refusés dans le JSON d'écriture. La création renvoie `201 Created` et `Location: /drops/{id}`. Le stock disponible initial est défini par le serveur comme égal au stock initial.
+Copier le champ `token` dans une variable shell `TOKEN` sans le commiter. Exemple de création d'une vente ouvrant maintenant (GNU date sous Linux) :
 
 ```bash
-curl -i http://localhost:18080/drops \
-  -H "Authorization: Bearer $TOKEN" \
+curl -i http://127.0.0.1:8080/drops -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"product":"Sneakers","description":"Édition limitée","price_cents":12999,"initial_stock":50,"opens_at":"2030-06-01T10:00:00Z","closes_at":"2030-06-01T12:00:00Z"}'
-
-curl -X PATCH http://localhost:18080/drops/1 \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"price_cents":11999,"initial_stock":60}'
-
-curl -i -X DELETE http://localhost:18080/drops/1 \
-  -H "Authorization: Bearer $TOKEN"
+  -d "{\"product\":\"Sneakers\",\"price_cents\":1000,\"initial_stock\":100,\"opens_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
 ```
 
-Les vendeurs ne peuvent modifier ou supprimer que leurs propres drops et seulement avant `opens_at`. La transaction verrouille le drop avant la vérification et l'écriture. Lors d'un changement de stock initial, le nombre de paires déjà attribuées (`initial_stock - available_stock`) est conservé ; une baisse qui passerait sous ce nombre est refusée.
+L'inscription normalise l'e-mail, impose les rôles `buyer`/`seller` et un mot de passe de 12–72 octets. Bcrypt stocke un hash ; le JWT HS256 signé contient `sub`, `role`, `iat`, `exp`, pas de mot de passe. Les jetons ne sont pas chiffrés. Une commande d'un autre acheteur est inaccessible (403).
 
-Le statut est calculé ainsi : avant `opens_at`, `upcoming` ; à partir de l'ouverture et avant la fermeture, `live` si du stock reste ou `sold_out` sinon ; à partir de `closes_at`, `closed`. Le champ optionnel `closes_at` a été ajouté par la migration `002_add_drop_closes_at.sql`, sans modifier la migration initiale. Un drop sans date de fermeture n'est jamais fermé automatiquement : il reste `live` ou `sold_out` après son ouverture.
+## Règles métier
 
-Les statistiques sont réservées au propriétaire du drop :
+`reserved` → `payment_pending` → `paid` ou `payment_failed`. Depuis `reserved`, une annulation ou une expiration rend une paire (`cancelled`, `expired`). Le refus de paiement rend également une paire. Un état terminal ne rend jamais deux fois le stock. Un acheteur ne possède qu'un enregistrement par drop, même après annulation, refus ou expiration : choix d'unicité permanente conservé par le projet. Un nouveau buyer peut reprendre le stock libéré.
+
+Invariant : `reserved + payment_pending + paid + available_stock = initial_stock`. Réservation et restitution sont atomiques. Le Mutex par drop protège les réservations et annulations dans une instance ; transactions PostgreSQL et contrainte UNIQUE protègent entre instances. Voir [architecture](docs/architecture.md).
+
+## Simulateur Rush
+
+Sur une API locale et sans trafic extérieur, avec `RESERVATION_TTL=10m` et idéalement `PAYMENT_WORKERS=8` :
 
 ```bash
-curl http://localhost:18080/drops/1/stats \
-  -H "Authorization: Bearer $TOKEN"
+go run ./cmd/rush -url http://127.0.0.1:18083 -stock 10 -buyers 50 -workers 20 -scenario rush
+go run ./cmd/rush -url http://127.0.0.1:18083 -stock 100 -buyers 1000 -workers 200 -scenario both
 ```
 
-Une seule requête SQL agrégée lit le stock, les commandes par statut et le chiffre d'affaires. `revenue_cents` ne somme que le prix des commandes `paid`.
+Adapter le port à l'API en cours. `-scenario duplicate` teste un seul buyer et 50 requêtes (utiliser `-workers 50` ou plus). En mode `both`, les deux scénarios utilisent des drops distincts et un buyer supplémentaire. `-drop ID` exige un drop live intégralement disponible et le jeton du vendeur propriétaire (`RUSH_SELLER_TOKEN`) ou ses identifiants (`RUSH_SELLER_EMAIL`, `RUSH_SELLER_PASSWORD`). Utiliser `go run ./cmd/rush -help`. Le programme crée les comptes avant le benchmark, mesure uniquement les réservations, puis lance et vérifie les paiements. Toute erreur anormale ou violation de l'invariant produit un code de sortie 1. Les données de simulation restent en base. Voir [Rush](docs/phase9-rush.md) et [résultats mesurés](docs/benchmark.md).
 
-## Inscription et connexion
+## Tests et démonstration
 
-Les e-mails sont retirés des espaces aux extrémités puis convertis en minuscules avant stockage et recherche. L'inscription accepte seulement les rôles `buyer` et `seller`. Le mot de passe doit contenir de 12 à 72 octets (limite de bcrypt). Le hash bcrypt est stocké ; le mot de passe et son hash ne sont jamais renvoyés par l'API. Une contrainte SQL d'unicité et le traitement de l'erreur PostgreSQL rendent les inscriptions concurrentes au même e-mail sûres.
+Créer une base PostgreSQL dédiée (si elle n'existe pas déjà) :
 
 ```bash
-curl -i http://localhost:18080/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"buyer@example.com","password":"ExamplePassword123!","role":"buyer"}'
-
-curl -i http://localhost:18080/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"buyer@example.com","password":"ExamplePassword123!"}'
+docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" dropzone_test'
 ```
 
-L'inscription renvoie `201 Created` avec l'identifiant, l'e-mail normalisé et le rôle. La connexion renvoie un jeton Bearer signé avec HS256. Les identifiants invalides produisent le même message `401 Unauthorized`, que l'e-mail soit inconnu ou que le mot de passe soit faux.
-
-Envoyer le jeton aux futures routes protégées ainsi :
+Dans Bash, après chargement de `.env`, définir l'URL de test à partir de l'URL locale en remplaçant uniquement le nom de la base (si l'URL utilise le nom standard `dropzone`) :
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://localhost:18080/route-protegee
-```
-
-L'authentification vérifie le jeton et place l'identifiant et le rôle dans le contexte HTTP. L'autorisation utilise ensuite `RequireRole` pour refuser (`403 Forbidden`) un rôle authentifié mais insuffisant. Les middlewares sont prêts pour les routes des phases suivantes.
-
-Bcrypt sert à hacher un mot de passe de façon non réversible : le serveur compare ensuite le mot de passe fourni au hash. Un JWT est un jeton signé, non chiffré, qui transporte l'identifiant, le rôle et les dates `iat` et `exp` ; il permet d'authentifier les requêtes suivantes et ne contient aucun mot de passe.
-
-## Modèle de données et choix métier
-
-- `users` stocke une adresse e-mail unique, un hash de mot de passe et un rôle `buyer` ou `seller`.
-- `drops` stocke le prix en centimes et impose les bornes du stock par contraintes SQL.
-- `orders` référence un acheteur et un drop, et limite les statuts à ceux du projet.
-- Les clés étrangères empêchent de supprimer les utilisateurs, drops ou commandes référencés.
-- Les repositories sont de petits adaptateurs SQL paramétrés. Ils retournent les erreurs SQL (dont `sql.ErrNoRows`) encapsulées pour permettre aux appels futurs de les traiter.
-
-Le sujet n'indique pas si un acheteur peut recommander après expiration, annulation ou paiement refusé. Deux politiques courantes sont possibles : une unicité permanente par acheteur et drop, ou une unicité limitée aux commandes actives (`reserved`, `payment_pending`, `paid`) via un index unique partiel. La migration initiale retient l'unicité permanente, alignée sur la règle générale « un acheteur ne peut obtenir qu'une paire par drop ». Cette décision pourra être modifiée par une migration après validation fonctionnelle.
-
-## Tests
-
-Tests unitaires et HTTP :
-
-```bash
-go test ./...
-go test -race ./...
-```
-
-Les tests d'intégration PostgreSQL sont ignorés si `TEST_DATABASE_URL` n'est pas renseignée. Avant toute écriture, ils comparent le résultat de `SELECT current_database()` au nom de la base indiqué par cette variable et exigent un suffixe `_test`. Créer une base dédiée dans le conteneur local :
-
-```bash
-docker compose exec postgres createdb -U "$POSTGRES_USER" dropzone_test
-TEST_DATABASE_URL=postgres://dropzone:CHANGE_ME@localhost:5433/dropzone_test?sslmode=disable go test -race ./internal/database -run TestPostgres -count=1 -v
-```
-
-Remplacer les identifiants et le port si `.env` a été personnalisé. Les tests vérifient les tables, les repositories, les contraintes, l'idempotence des migrations, l'inscription et la connexion, les drops et les statistiques, ainsi que deux inscriptions concurrentes au même e-mail. Ils suppriment uniquement leurs propres lignes de test.
-
-## Commandes de qualité
-
-```bash
-go fmt ./...
+export TEST_DATABASE_URL="${TEST_DATABASE_URL:-${DATABASE_URL/\/dropzone\?/\/dropzone_test?}}"
 go vet ./...
-go test ./...
-go test -race ./...
+go test -race -count=1 -v ./...
 ```
 
-## Paiement asynchrone (phase 7)
+Vérifier que l'URL désigne réellement la base `_test` ; si vous avez personnalisé le nom, définir `TEST_DATABASE_URL` explicitement. Les tests PostgreSQL sont ignorés si cette variable est absente. Ils vérifient le nom de la base et utilisent des données ou schémas de test dédiés. `go test ./...` seul ne prouve donc pas que PostgreSQL a été testé. La CI GitHub Actions démarre son propre PostgreSQL 17 et exécute les tests avec `-race`.
 
-Voir [la documentation de paiement](docs/phase7-payment.md) pour les variables `PAYMENT_WORKERS`, `PAYMENT_QUEUE_SIZE`, `PAYMENT_FAILURE_PERCENT`, la reprise et l'arrêt propre. `POST /orders/{id}/pay` (Bearer buyer) renvoie 202 et `GET /orders/{id}` permet de suivre le statut. Le paiement est uniquement simulé.
-
-## Expiration des réservations (phase 8)
-
-`RESERVATION_TTL` (5m) fixe la durée d'une réservation et `EXPIRATION_INTERVAL` (250ms) l'intervalle du balayage en arrière-plan. Les commandes `reserved` échues deviennent `expired` et rendent une paire ; un paiement tardif est refusé avec 409. Voir [la documentation d'expiration](docs/phase8-expiration.md) pour les choix de concurrence et la démonstration.
-
-## Simulateur rush (phase 9)
-
-Le simulateur Go crée des acheteurs, lance les réservations concurrentes, déclenche les paiements et vérifie le stock et le chiffre d'affaires. Il crée par défaut son propre drop de test. Utiliser une API locale et un TTL suffisamment long, par exemple `RESERVATION_TTL=10m`.
+Pour une démonstration automatisée, créer une **autre** base locale `dropzone_demo` (si elle n'existe pas déjà). Ne pas utiliser une base de production.
 
 ```bash
-go run ./cmd/rush -url http://localhost:18083 -stock 100 -buyers 1000 -workers 200 -scenario both
+docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" dropzone_demo'
+bash scripts/demo.sh          # rapide : 50 buyers, doublons, expiration, paiement et droits
+bash scripts/demo.sh --full   # 1 000 buyers et scénario doublons, puis tests HTTP
 ```
 
-Voir [la documentation rush](docs/phase9-rush.md) pour les options, les identifiants vendeur, la méthodologie de mesure et les tests.
+Le script charge `.env`, dérive l'URL locale `dropzone_demo` (ou utilise `DEMO_DATABASE_URL`), applique les migrations, compile les binaires, lance une seule API sur 18083, vérifie `/health`, exécute les tests et arrête ses propres processus. Le port doit être libre. Les données restent dans `dropzone_demo`. Le script change temporairement le TTL et le taux de refus uniquement pour ses processus. Ne lancer qu'une démo à la fois. Les étapes individuelles sont documentées dans [paiement](docs/phase7-payment.md) et [expiration](docs/phase8-expiration.md).
+
+## Documentation et limites
+
+- [Architecture et invariants](docs/architecture.md)
+- [Contrat OpenAPI](docs/openapi.yaml)
+- [Mesures de performance](docs/benchmark.md)
+- [Guide de soutenance](docs/soutenance.md)
+- [Audit de finalisation](docs/phase10-audit.md)
+
+Le système est pédagogique : paiement aléatoire et simulé, pas de passerelle bancaire, pas de garantie exactement-une-fois de la simulation entre plusieurs instances, pas de gestion de secrets de production ni limitation de débit. Les tests vérifient des cas précis et des instantanés ; l'argument de sûreté repose aussi sur les transactions et contraintes. Voir les documents de phase pour les choix et les compromis.

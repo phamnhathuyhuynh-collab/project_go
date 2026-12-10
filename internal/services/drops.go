@@ -73,7 +73,7 @@ func (s *DropService) List(ctx context.Context, status models.DropStatus, page, 
 		return DropPage{}, fmt.Errorf("%w : statut inconnu", ErrInvalidDrop)
 	}
 	maxInt := int(^uint(0) >> 1)
-	if page < 1 || limit < 1 || limit > 100 || page > maxInt/limit+1 {
+	if page < 1 || limit < 1 || limit > 100 || (page-1) > maxInt/limit {
 		return DropPage{}, fmt.Errorf("%w : pagination invalide", ErrInvalidDrop)
 	}
 	items, total, err := s.drops.List(ctx, status, s.now(), page, limit)
@@ -165,6 +165,9 @@ func validateDrop(product, description string, priceCents, initialStock int64, o
 	}
 	if initialStock < 0 {
 		return "", fmt.Errorf("%w : le stock initial ne peut pas être négatif", ErrInvalidDrop)
+	}
+	if initialStock > 0 && priceCents > int64(^uint64(0)>>1)/initialStock {
+		return "", fmt.Errorf("%w : le chiffre d’affaires maximal dépasse la capacité int64", ErrInvalidDrop)
 	}
 	if opensAt.IsZero() {
 		return "", fmt.Errorf("%w : opens_at est obligatoire", ErrInvalidDrop)
