@@ -2,9 +2,9 @@
 
 DropZone est une API REST de ventes flash écrite en Go. Le développement se fait progressivement pour garder une architecture compréhensible et présentable.
 
-## Phases 2 et 3 : PostgreSQL et authentification
+## Phases 2 à 4 : PostgreSQL, authentification et drops
 
-L'API utilise `database/sql` avec le driver pgx. Au démarrage, elle ouvre un pool PostgreSQL, vérifie la connexion avec `PingContext`, puis valide la configuration JWT. Les routes actuelles sont `GET /health`, `POST /auth/register` et `POST /auth/login`.
+L'API utilise `database/sql` avec le driver pgx. Au démarrage, elle ouvre un pool PostgreSQL, vérifie la connexion avec `PingContext`, puis valide la configuration JWT. Elle expose la santé, l'authentification et les routes de consultation et gestion des ventes flash.
 
 ## Prérequis
 
@@ -77,6 +77,45 @@ curl -i http://localhost:18080/health
 
 La réponse de santé est `200 OK` avec `{"status":"ok"}`.
 
+## Gestion des drops
+
+Les routes publiques `GET /drops` et `GET /drops/{id}` permettent de parcourir les ventes. La liste accepte `status=upcoming|live|sold_out|closed`, `page` (1 par défaut) et `limit` (20 par défaut, maximum 100). La réponse est une enveloppe `items`, `page`, `limit`, `total`, triée par `created_at` puis `id` décroissants.
+
+```bash
+curl 'http://localhost:18080/drops?status=live&page=1&limit=20'
+curl http://localhost:18080/drops/1
+```
+
+Un seller connecté peut créer un drop, le modifier ou le supprimer avant son ouverture. L'identifiant vendeur vient des claims JWT ; les champs `id` et `seller_id` sont refusés dans le JSON d'écriture. La création renvoie `201 Created` et `Location: /drops/{id}`. Le stock disponible initial est défini par le serveur comme égal au stock initial.
+
+```bash
+curl -i http://localhost:18080/drops \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"product":"Sneakers","description":"Édition limitée","price_cents":12999,"initial_stock":50,"opens_at":"2030-06-01T10:00:00Z","closes_at":"2030-06-01T12:00:00Z"}'
+
+curl -X PATCH http://localhost:18080/drops/1 \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"price_cents":11999,"initial_stock":60}'
+
+curl -i -X DELETE http://localhost:18080/drops/1 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Les vendeurs ne peuvent modifier ou supprimer que leurs propres drops et seulement avant `opens_at`. La transaction verrouille le drop avant la vérification et l'écriture. Lors d'un changement de stock initial, le nombre de paires déjà attribuées (`initial_stock - available_stock`) est conservé ; une baisse qui passerait sous ce nombre est refusée.
+
+Le statut est calculé ainsi : avant `opens_at`, `upcoming` ; à partir de l'ouverture et avant la fermeture, `live` si du stock reste ou `sold_out` sinon ; à partir de `closes_at`, `closed`. Le champ optionnel `closes_at` a été ajouté par la migration `002_add_drop_closes_at.sql`, sans modifier la migration initiale. Un drop sans date de fermeture n'est jamais fermé automatiquement : il reste `live` ou `sold_out` après son ouverture.
+
+Les statistiques sont réservées au propriétaire du drop :
+
+```bash
+curl http://localhost:18080/drops/1/stats \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Une seule requête SQL agrégée lit le stock, les commandes par statut et le chiffre d'affaires. `revenue_cents` ne somme que le prix des commandes `paid`.
+
 ## Inscription et connexion
 
 Les e-mails sont retirés des espaces aux extrémités puis convertis en minuscules avant stockage et recherche. L'inscription accepte seulement les rôles `buyer` et `seller`. Le mot de passe doit contenir de 12 à 72 octets (limite de bcrypt). Le hash bcrypt est stocké ; le mot de passe et son hash ne sont jamais renvoyés par l'API. Une contrainte SQL d'unicité et le traitement de l'erreur PostgreSQL rendent les inscriptions concurrentes au même e-mail sûres.
@@ -122,14 +161,14 @@ go test ./...
 go test -race ./...
 ```
 
-Le test d'intégration PostgreSQL est ignoré si `TEST_DATABASE_URL` n'est pas renseignée. Il refuse toute base dont le nom ne finit pas par `_test` et n'est donc jamais dirigé vers la base de développement `dropzone` par erreur. Créer une base dédiée dans le conteneur local :
+Les tests d'intégration PostgreSQL sont ignorés si `TEST_DATABASE_URL` n'est pas renseignée. Avant toute écriture, ils comparent le résultat de `SELECT current_database()` au nom de la base indiqué par cette variable et exigent un suffixe `_test`. Créer une base dédiée dans le conteneur local :
 
 ```bash
 docker compose exec postgres createdb -U "$POSTGRES_USER" dropzone_test
-TEST_DATABASE_URL=postgres://dropzone:CHANGE_ME@localhost:5433/dropzone_test?sslmode=disable go test ./internal/database -run TestPostgresRepositoriesAndConstraints -v
+TEST_DATABASE_URL=postgres://dropzone:CHANGE_ME@localhost:5433/dropzone_test?sslmode=disable go test -race ./internal/database -run TestPostgres -count=1 -v
 ```
 
-Remplacer les identifiants et le port si `.env` a été personnalisé. Les tests vérifient les tables, les repositories, les contraintes, l'idempotence des migrations, l'inscription et la connexion, ainsi que deux inscriptions concurrentes au même e-mail. Ils suppriment uniquement leurs propres lignes de test.
+Remplacer les identifiants et le port si `.env` a été personnalisé. Les tests vérifient les tables, les repositories, les contraintes, l'idempotence des migrations, l'inscription et la connexion, les drops et les statistiques, ainsi que deux inscriptions concurrentes au même e-mail. Ils suppriment uniquement leurs propres lignes de test.
 
 ## Commandes de qualité
 
