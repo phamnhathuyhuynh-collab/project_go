@@ -36,6 +36,11 @@ func run() error {
 		return err
 	}
 
+	expirationConfig, err := config.LoadExpiration()
+	if err != nil {
+		return err
+	}
+
 	db, err := database.Open(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -72,11 +77,13 @@ func run() error {
 	defer listener.Close()
 
 	// Gestion des commandes
-	orderRepository := repositories.NewOrderRepository(db)
+	orderRepository := repositories.NewOrderRepositoryWithTTL(db, expirationConfig.TTL)
 	orderService := services.NewOrderService(orderRepository)
 	orderHandler := handlers.NewOrderHandler(orderService)
 	paymentService := services.NewPaymentService(orderRepository, paymentConfig.Workers, paymentConfig.QueueSize, services.SimulatePayment(paymentConfig.FailurePercent))
 	defer paymentService.Shutdown()
+	expirationService := services.NewExpirationService(orderRepository, expirationConfig.Interval)
+	defer expirationService.Shutdown()
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	mux := http.NewServeMux()
@@ -119,7 +126,7 @@ func run() error {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("Serveur DropZone démarré sur le port %s (%d workers de paiement)", cfg.Port, paymentConfig.Workers)
+		log.Printf("Serveur DropZone démarré sur le port %s (%d workers de paiement, réservation %s)", cfg.Port, paymentConfig.Workers, expirationConfig.TTL)
 		serverErr <- server.Serve(listener)
 	}()
 	var runErr error

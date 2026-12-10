@@ -40,7 +40,9 @@ func (r *SQLOrderRepository) BeginPayment(ctx context.Context, orderID, buyerID 
 		return nil, err
 	}
 	order, err := scanOrder(tx.QueryRowContext(ctx, `UPDATE orders SET status='payment_pending'
- WHERE id=$1 AND buyer_id=$2 AND status='reserved' RETURNING `+orderColumns, orderID, buyerID))
+ WHERE id=$1 AND buyer_id=$2 AND status='reserved'
+ AND reserved_at > clock_timestamp() - ($3::bigint * interval '1 microsecond')
+ RETURNING `+orderColumns, orderID, buyerID, r.reservationTTL.Microseconds()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrOrderNotReserved
 	}

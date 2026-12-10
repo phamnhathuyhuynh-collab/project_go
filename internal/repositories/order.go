@@ -25,9 +25,18 @@ type OrderRepository interface {
 	Cancel(context.Context, int64, int64) (*models.Order, error)
 }
 
-type SQLOrderRepository struct{ db *sql.DB }
+type SQLOrderRepository struct {
+	db             *sql.DB
+	reservationTTL time.Duration
+}
 
-func NewOrderRepository(db *sql.DB) *SQLOrderRepository { return &SQLOrderRepository{db: db} }
+func NewOrderRepository(db *sql.DB) *SQLOrderRepository {
+	return NewOrderRepositoryWithTTL(db, 5*time.Minute)
+}
+
+func NewOrderRepositoryWithTTL(db *sql.DB, ttl time.Duration) *SQLOrderRepository {
+	return &SQLOrderRepository{db: db, reservationTTL: ttl}
+}
 
 const orderColumns = `id, drop_id, buyer_id, status, reserved_at, paid_at`
 
@@ -158,7 +167,9 @@ func (r *SQLOrderRepository) Cancel(ctx context.Context, orderID, buyerID int64)
 	}
 
 	order, err := scanOrder(tx.QueryRowContext(ctx, `UPDATE orders SET status = 'cancelled'
-		WHERE id = $1 AND buyer_id = $2 AND status = 'reserved' RETURNING `+orderColumns, orderID, buyerID))
+		WHERE id = $1 AND buyer_id = $2 AND status = 'reserved'
+          AND reserved_at > clock_timestamp() - ($3::bigint * interval '1 microsecond')
+          RETURNING `+orderColumns, orderID, buyerID, r.reservationTTL.Microseconds()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrOrderNotReserved
 	}

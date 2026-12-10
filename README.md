@@ -182,3 +182,7 @@ go test -race ./...
 ## Paiement asynchrone (phase 7)
 
 Voir [la documentation de paiement](docs/phase7-payment.md) pour les variables `PAYMENT_WORKERS`, `PAYMENT_QUEUE_SIZE`, `PAYMENT_FAILURE_PERCENT`, la reprise et l'arrêt propre. `POST /orders/{id}/pay` (Bearer buyer) renvoie 202 et `GET /orders/{id}` permet de suivre le statut. Le paiement est uniquement simulé.
+
+## Expiration des réservations (phase 8)
+
+`RESERVATION_TTL` (5m) fixe la durée d'une réservation et `EXPIRATION_INTERVAL` (250ms) l'intervalle du balayage en arrière-plan. Les commandes `reserved` échues deviennent `expired` et rendent une paire ; un paiement tardif est refusé avec 409. Voir [la documentation d'expiration](docs/phase8-expiration.md) pour les choix de concurrence et la démonstration.
