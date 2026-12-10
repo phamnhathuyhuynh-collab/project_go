@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync"
 
 	"dropzone/internal/models"
 	"dropzone/internal/repositories"
@@ -21,9 +20,9 @@ type OrderPage struct {
 
 type OrderService struct {
 	orders repositories.OrderRepository
-	// Premier mécanisme de protection Go : un verrou partagé par le service.
+	// Un verrou par drop, partagé entre réservation et annulation.
 	// PostgreSQL reste la protection entre plusieurs instances du serveur.
-	stockMu sync.Mutex
+	stockLocks dropLocks
 }
 
 func NewOrderService(orders repositories.OrderRepository) *OrderService {
@@ -31,8 +30,11 @@ func NewOrderService(orders repositories.OrderRepository) *OrderService {
 }
 
 func (s *OrderService) Reserve(ctx context.Context, dropID, buyerID int64) (*models.Order, error) {
-	s.stockMu.Lock()
-	defer s.stockMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	unlock := s.stockLocks.lock(dropID)
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -69,10 +71,19 @@ func (s *OrderService) List(ctx context.Context, userID int64, page, limit int) 
 }
 
 func (s *OrderService) Cancel(ctx context.Context, orderID, buyerID int64) (*models.Order, error) {
-	s.stockMu.Lock()
-	defer s.stockMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Le drop_id d'une commande est immuable. Get vérifie aussi le propriétaire.
+	order, err := s.Get(ctx, orderID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	unlock := s.stockLocks.lock(order.DropID)
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Le repository revérifie le propriétaire et le statut dans sa transaction.
 	return s.orders.Cancel(ctx, orderID, buyerID)
 }
