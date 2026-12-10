@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
 	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"dropzone/internal/config"
 	"dropzone/internal/database"
@@ -23,6 +28,11 @@ func main() {
 func run() error {
 	cfg := config.Load()
 	if err := cfg.ValidateJWT(); err != nil {
+		return err
+	}
+
+	paymentConfig, err := config.LoadPayment()
+	if err != nil {
 		return err
 	}
 
@@ -52,9 +62,22 @@ func run() error {
 	requireSeller := middleware.RequireRole(models.RoleSeller)
 	requireBuyer := middleware.RequireRole(models.RoleBuyer)
 
+	// Réserver le port avant de démarrer les workers (pas de traitement si le port est occupé).
+	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	listener, err := net.Listen("tcp", ":"+cfg.Port)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
 	// Gestion des commandes
-	orderService := services.NewOrderService(repositories.NewOrderRepository(db))
+	orderRepository := repositories.NewOrderRepository(db)
+	orderService := services.NewOrderService(orderRepository)
 	orderHandler := handlers.NewOrderHandler(orderService)
+	paymentService := services.NewPaymentService(orderRepository, paymentConfig.Workers, paymentConfig.QueueSize, services.SimulatePayment(paymentConfig.FailurePercent))
+	defer paymentService.Shutdown()
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	mux := http.NewServeMux()
 
@@ -87,16 +110,35 @@ func run() error {
 	mux.Handle("POST /orders/{id}/cancel",
 		authenticate(requireBuyer(http.HandlerFunc(orderHandler.Cancel))))
 
+	mux.Handle("POST /orders/{id}/pay", authenticate(requireBuyer(http.HandlerFunc(paymentHandler.Pay))))
+
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: mux,
 	}
 
-	log.Printf("Serveur DropZone démarré sur le port %s", cfg.Port)
-
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		return err
+	serverErr := make(chan error, 1)
+	go func() {
+		log.Printf("Serveur DropZone démarré sur le port %s (%d workers de paiement)", cfg.Port, paymentConfig.Workers)
+		serverErr <- server.Serve(listener)
+	}()
+	var runErr error
+	select {
+	case <-signalCtx.Done():
+		log.Print("Arrêt du serveur : fin des requêtes et des paiements en cours")
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			runErr = err
+		}
 	}
-
-	return nil
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		_ = server.Close()
+		if runErr == nil {
+			runErr = err
+		}
+	}
+	// Le defer arrête et vide le pool avant la fermeture de PostgreSQL.
+	return runErr
 }
