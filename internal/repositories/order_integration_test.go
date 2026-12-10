@@ -39,7 +39,7 @@ func orderTestDB(t *testing.T) *sql.DB {
 	if err := admin.QueryRow(`SELECT current_database()`).Scan(&dbName); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(dbName, "_test") {
+	if dbName != strings.TrimPrefix(u.Path, "/") || !strings.HasSuffix(dbName, "_test") {
 		t.Fatal("base non dédiée")
 	}
 	schema := fmt.Sprintf("orders_test_%d", time.Now().UnixNano())

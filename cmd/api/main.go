@@ -120,8 +120,12 @@ func run() error {
 	mux.Handle("POST /orders/{id}/pay", authenticate(requireBuyer(http.HandlerFunc(paymentHandler.Pay))))
 
 	server := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: mux,
+		Addr:              ":" + cfg.Port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	serverErr := make(chan error, 1)

@@ -47,7 +47,8 @@ func TestOrderGetOwnership(t *testing.T) {
 
 func TestOrderPagination(t *testing.T) {
 	s := NewOrderService(orderRepoStub{})
-	for _, tc := range []struct{ page, limit int }{{0, 20}, {1, 0}, {1, 101}} {
+	maxInt := int(^uint(0) >> 1)
+	for _, tc := range []struct{ page, limit int }{{0, 20}, {1, 0}, {1, 101}, {maxInt, 2}} {
 		if _, err := s.List(context.Background(), 1, tc.page, tc.limit); !errors.Is(err, ErrInvalidOrderPagination) {
 			t.Fatalf("pagination invalide acceptée : %+v", tc)
 		}
@@ -55,5 +56,15 @@ func TestOrderPagination(t *testing.T) {
 	page, err := s.List(context.Background(), 1, 1, 20)
 	if err != nil || page.Items == nil || page.Total != 0 {
 		t.Fatalf("page vide invalide : %+v, %v", page, err)
+	}
+}
+
+func TestOrderPaginationSingleItem(t *testing.T) {
+	s := NewOrderService(orderRepoStub{})
+	for _, number := range []int{1, int(^uint(0) >> 1)} {
+		page, err := s.List(context.Background(), 1, number, 1)
+		if err != nil || page.Page != number || page.Limit != 1 || page.Items == nil {
+			t.Fatalf("pagination limit=1 : %+v, %v", page, err)
+		}
 	}
 }

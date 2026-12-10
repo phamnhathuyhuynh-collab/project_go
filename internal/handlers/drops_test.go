@@ -164,6 +164,7 @@ func TestDropListHTTPValidationAndPagination(t *testing.T) {
 	}{
 		{name: "default pagination", path: "/drops", wantStatus: http.StatusOK},
 		{name: "filtered page", path: "/drops?status=live&page=2&limit=10", wantStatus: http.StatusOK},
+		{name: "single item", path: "/drops?page=1&limit=1", wantStatus: http.StatusOK},
 		{name: "invalid status", path: "/drops?status=unknown", wantStatus: http.StatusBadRequest},
 		{name: "invalid page", path: "/drops?page=zero", wantStatus: http.StatusBadRequest},
 		{name: "empty page", path: "/drops?page=", wantStatus: http.StatusBadRequest},
